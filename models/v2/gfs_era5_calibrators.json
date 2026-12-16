@@ -1,0 +1,122 @@
+{
+  "h1_temp_mean_c": {
+    "slope": 0.8958,
+    "intercept": 0.8111
+  },
+  "h1_rh_mean_pct": {
+    "slope": 0.6429,
+    "intercept": 40.1241
+  },
+  "h1_rain_sum_mm": {
+    "slope": 1.0,
+    "intercept": 0.0
+  },
+  "h1_wind_speed_mean_ms": {
+    "slope": 0.5,
+    "intercept": 0.647
+  },
+  "h1_pressure_msl_mean_hpa": {
+    "slope": 0.9153,
+    "intercept": 87.0261
+  },
+  "h1_temp_diurnal_range_c": {
+    "slope": 0.7435,
+    "intercept": 2.1512
+  },
+  "h1_u10_mean_ms": {
+    "slope": 0.5573,
+    "intercept": -0.0286
+  },
+  "h1_v10_mean_ms": {
+    "slope": 0.5056,
+    "intercept": -0.1062
+  },
+  "h1_shortwave_radiation_mean_wm2": {
+    "slope": 0.79,
+    "intercept": 37.9188
+  },
+  "h1_dewpoint_depression_c": {
+    "slope": 0.5,
+    "intercept": -1.0129
+  },
+  "h3_temp_mean_c": {
+    "slope": 0.8937,
+    "intercept": 0.5906
+  },
+  "h3_rh_mean_pct": {
+    "slope": 0.5909,
+    "intercept": 42.0971
+  },
+  "h3_rain_sum_mm": {
+    "slope": 1.0,
+    "intercept": 0.0
+  },
+  "h3_wind_speed_mean_ms": {
+    "slope": 0.5,
+    "intercept": 0.5751
+  },
+  "h3_pressure_msl_mean_hpa": {
+    "slope": 0.9047,
+    "intercept": 98.2551
+  },
+  "h3_temp_diurnal_range_c": {
+    "slope": 0.6904,
+    "intercept": 2.6223
+  },
+  "h3_u10_mean_ms": {
+    "slope": 0.5,
+    "intercept": -0.0881
+  },
+  "h3_v10_mean_ms": {
+    "slope": 0.5,
+    "intercept": -0.1777
+  },
+  "h3_shortwave_radiation_mean_wm2": {
+    "slope": 0.7835,
+    "intercept": 39.1383
+  },
+  "h3_dewpoint_depression_c": {
+    "slope": 0.5,
+    "intercept": -1.228
+  },
+  "h7_temp_mean_c": {
+    "slope": 0.9086,
+    "intercept": 0.0584
+  },
+  "h7_rh_mean_pct": {
+    "slope": 0.5241,
+    "intercept": 44.4658
+  },
+  "h7_rain_sum_mm": {
+    "slope": 1.0,
+    "intercept": 0.0
+  },
+  "h7_wind_speed_mean_ms": {
+    "slope": 0.5,
+    "intercept": 0.5947
+  },
+  "h7_pressure_msl_mean_hpa": {
+    "slope": 0.892,
+    "intercept": 111.509
+  },
+  "h7_temp_diurnal_range_c": {
+    "slope": 0.6018,
+    "intercept": 3.5908
+  },
+  "h7_u10_mean_ms": {
+    "slope": 0.5,
+    "intercept": -0.0699
+  },
+  "h7_v10_mean_ms": {
+    "slope": 0.5,
+    "intercept": -0.214
+  },
+  "h7_shortwave_radiation_mean_wm2": {
+    "slope": 0.7621,
+    "intercept": 45.2024
+  },
+  "h7_dewpoint_depression_c": {
+    "slope": 0.5,
+    "intercept": -1.245
+  }
+}

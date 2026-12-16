@@ -1,0 +1,16 @@
+horizon_days,target,model,split,n,mae,rmse,r2,pearson_r,bias,val_selected_model,persistence_mae,persistence_rmse,rmse_skill_vs_persistence_pct
+1,temp_mean_c,LightGBM,test,4700,0.8799,1.1633,0.9791,0.9896,-0.0951,LightGBM,1.0722,1.4066,17.3
+1,rh_mean_pct,Ensemble,test,4700,3.7765,5.1428,0.8706,0.9335,0.0662,Ensemble,4.4127,5.9156,13.06
+1,rain_sum_mm,LightGBM,test,4700,1.7469,3.7332,0.1837,0.4718,0.3362,LightGBM,1.6827,4.5122,17.26
+1,wind_speed_mean_ms,Ensemble,test,4700,0.4778,0.6284,0.35,0.5928,-0.0122,Ensemble,0.6203,0.8204,23.4
+1,pressure_msl_mean_hpa,Ensemble,test,4700,1.309,1.7366,0.9498,0.9746,0.0173,Ensemble,1.5833,2.097,17.19
+3,temp_mean_c,LightGBM,test,4700,1.557,1.9955,0.9373,0.9684,-0.155,LightGBM,1.8498,2.3898,16.5
+3,rh_mean_pct,XGBoost,test,4700,5.883,7.6732,0.7056,0.8441,-0.0737,XGBoost,6.6769,8.7117,11.92
+3,rain_sum_mm,RandomForest,test,4700,1.9909,3.9544,0.0841,0.3145,0.312,RandomForest,2.016,5.2503,24.68
+3,wind_speed_mean_ms,RandomForest,test,4700,0.5454,0.7132,0.1632,0.4044,-0.0126,RandomForest,0.7479,0.9953,28.34
+3,pressure_msl_mean_hpa,Ensemble,test,4700,2.128,2.6742,0.8788,0.9376,0.0222,Ensemble,2.6335,3.3185,19.42
+7,temp_mean_c,LightGBM,test,4700,1.9575,2.4811,0.898,0.9487,-0.1418,LightGBM,2.6102,3.2074,22.64
+7,rh_mean_pct,LightGBM,test,4700,6.6463,8.7949,0.5956,0.7881,-1.0221,LightGBM,8.088,10.5658,16.76
+7,rain_sum_mm,LinearRegression,test,4700,2.1772,4.0619,0.0336,0.2404,0.5261,LinearRegression,2.2377,5.7269,29.07
+7,wind_speed_mean_ms,XGBoost,test,4700,0.5588,0.7333,0.1178,0.3465,-0.0155,XGBoost,0.8014,1.0622,30.96
+7,pressure_msl_mean_hpa,XGBoost,test,4700,2.3932,2.938,0.8454,0.9209,0.1343,XGBoost,2.9078,3.6983,20.56

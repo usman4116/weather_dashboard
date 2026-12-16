@@ -1,0 +1,94 @@
+{
+  "phase": "Phase 4: Independent Ground Monitor Check (OpenAQ)",
+  "api_v3_discovery": {
+    "api_v3_status": "api_key_required_not_configured",
+    "http_status": 401,
+    "message": "{\"message\": \"Unauthorized. A valid API key must be provided in the X-API-Key header.\"}",
+    "punjab_cities_discovered_via_api": 0
+  },
+  "s3_reference_station": {
+    "location_id": 8664,
+    "station_name": "US Diplomatic Post: Lahore (StateAir Lahore)",
+    "latitude": 31.560078,
+    "longitude": 74.33589,
+    "parameter": "pm25",
+    "units": "\u00b5g/m\u00b3",
+    "s3_files_found": 1909,
+    "s3_files_failed": 0,
+    "hourly_rows_total": 44516,
+    "hourly_negative_or_sentinel_filtered": 8107,
+    "hourly_above_2000_filtered": 0,
+    "daily_rows_total": 1698,
+    "daily_rows_ge_18h_valid": 1466,
+    "date_min": "2019-05-23",
+    "date_max": "2025-02-18"
+  },
+  "coverage_limitation_disclosure": "Without an OpenAQ API v3 X-API-Key, automated multi-city API discovery across all 20 Punjab cities returned HTTP 401. Public S3 archival extraction verified long-term reference-grade ground monitoring in Lahore (locationid=8664, 2019-2025). Independent ground truth for the remaining 19 Punjab cities is not yet present in this local extract and must be explicitly disclosed.",
+  "wb_modeled_vs_openaq_lahore": {
+    "overlapping_complete_days": 1420,
+    "openaq_mean_ug_m3": 131.12,
+    "wb_modeled_mean_ug_m3": 91.31,
+    "pearson_r": 0.3868,
+    "mae_ug_m3": 67.56,
+    "rmse_ug_m3": 102.93,
+    "bias_wb_minus_openaq": -39.81,
+    "yearly_comparison": [
+      {
+        "year": "2019",
+        "overlapping_complete_days": 201,
+        "openaq_mean_ug_m3": 125.26,
+        "wb_modeled_mean_ug_m3": 87.77,
+        "pearson_r": 0.298,
+        "mae_wb_vs_openaq": 61.02
+      },
+      {
+        "year": "2020",
+        "overlapping_complete_days": 320,
+        "openaq_mean_ug_m3": 106.69,
+        "wb_modeled_mean_ug_m3": 79.38,
+        "pearson_r": 0.43,
+        "mae_wb_vs_openaq": 59.14
+      },
+      {
+        "year": "2021",
+        "overlapping_complete_days": 221,
+        "openaq_mean_ug_m3": 128.97,
+        "wb_modeled_mean_ug_m3": 82.07,
+        "pearson_r": 0.533,
+        "mae_wb_vs_openaq": 67.62
+      },
+      {
+        "year": "2022",
+        "overlapping_complete_days": 97,
+        "openaq_mean_ug_m3": 149.76,
+        "wb_modeled_mean_ug_m3": 97.78,
+        "pearson_r": 0.147,
+        "mae_wb_vs_openaq": 62.86
+      },
+      {
+        "year": "2023",
+        "overlapping_complete_days": 280,
+        "openaq_mean_ug_m3": 123.88,
+        "wb_modeled_mean_ug_m3": 100.16,
+        "pearson_r": 0.363,
+        "mae_wb_vs_openaq": 67.33
+      },
+      {
+        "year": "2024",
+        "overlapping_complete_days": 255,
+        "openaq_mean_ug_m3": 155.33,
+        "wb_modeled_mean_ug_m3": 103.44,
+        "pearson_r": 0.363,
+        "mae_wb_vs_openaq": 77.89
+      },
+      {
+        "year": "2025",
+        "overlapping_complete_days": 46,
+        "openaq_mean_ug_m3": 207.56,
+        "wb_modeled_mean_ug_m3": 99.3,
+        "pearson_r": -0.173,
+        "mae_wb_vs_openaq": 108.53
+      }
+    ]
+  }
+}
