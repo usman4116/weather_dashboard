@@ -4,6 +4,7 @@ Launch with:
     .venv/bin/streamlit run app/streamlit_app.py
 """
 from pathlib import Path
+import importlib
 import json
 import sys
 import numpy as np
@@ -18,6 +19,9 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from aqi_utils import pm25_to_us_epa_aqi
+import live_forecast as _lf
+if not hasattr(_lf, "_fetch_metno_nasa_power_panel"):
+    _lf = importlib.reload(_lf)
 from live_forecast import fetch_live_gfs_with_past14, get_seasonal_pm25_baselines, predict_live_all_cities
 
 DATA_DIR = PROJECT_ROOT / "data" / "processed"
