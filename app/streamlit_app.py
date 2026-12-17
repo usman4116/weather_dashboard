@@ -68,7 +68,7 @@ def load_static_datasets():
     )
 
 
-@st.cache_data(ttl=1800)
+@st.cache_data(ttl=21600)
 def get_live_gfs_panel():
     return fetch_live_gfs_with_past14()
 
@@ -190,12 +190,15 @@ def main():
             if mode == "Live NOAA GFS Operational Forecast":
                 base_pm_disp = f"{first_row['baseline_pm25_t0']:.1f} ug/m3 ({first_row['pm25_input_source']})"
                 issue_str = first_row["issue_date"]
+                met_src = first_row.get("meteorology_source", "NOAA GFS 0.25-deg")
+                info_line = f"**Issue Date:** {issue_str} | **Latest Input PM2.5:** {base_pm_disp} | **Weather Feed:** {met_src}"
             else:
                 issue_str = first_row["date"]
                 hist_issue = master_df[(master_df["city"] == selected_city) & (master_df["date"] == issue_str)]
                 base_val = float(hist_issue["pm25"].iloc[0]) if len(hist_issue) > 0 and pd.notna(hist_issue["pm25"].iloc[0]) else np.nan
                 base_pm_disp = f"{base_val:.1f} ug/m3 (Observed WB Archive)" if pd.notna(base_val) else "N/A"
-            st.info(f"**Issue Date:** {issue_str} | **Latest Input PM2.5:** {base_pm_disp}")
+                info_line = f"**Issue Date:** {issue_str} | **Latest Input PM2.5:** {base_pm_disp}"
+            st.info(info_line)
 
             cols = st.columns(3)
             for idx, (_, row) in enumerate(city_forecasts.iterrows()):

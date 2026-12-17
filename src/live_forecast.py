@@ -1,11 +1,13 @@
-"""Live operational multi-horizon forecasting engine coupling NOAA GFS weather
-with trained PM2.5 Ensembles (automatically using the upgraded V2 Champion Ensemble
-with 10 calibrated GFS physics drivers when available, or V1 fallback) plus
-US EPA 2024 AQI & conformal uncertainty bounds.
+"""Live operational multi-horizon forecasting engine coupling live NWP weather
+(NOAA GFS 0.25-deg via Open-Meteo primary, with automatic live MET Norway +
+NASA POWER fallback when Open-Meteo rate-limits shared cloud IPs) with trained
+PM2.5 Ensembles (V2 Champion Ensemble / V1 fallback) plus US EPA 2024 AQI &
+conformal uncertainty bounds.
 """
-from datetime import datetime
-from pathlib import Path
+import concurrent.futures
 import json
+import math
+from pathlib import Path
 import pickle
 import numpy as np
 import pandas as pd
@@ -17,8 +19,13 @@ import http_client as requests
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CITY_REF = PROJECT_ROOT / "data" / "processed" / "punjab_cities_reference.csv"
 WB_PM25_PATH = PROJECT_ROOT / "data" / "processed" / "punjab_pm25_daily.csv.gz"
+MASTER_PATH = PROJECT_ROOT / "data" / "processed" / "punjab_daily_master.parquet"
 MODELS_V1_DIR = PROJECT_ROOT / "models" / "pm25"
 MODELS_V2_DIR = PROJECT_ROOT / "models" / "v2"
+
+METNO_HEADERS = {
+    "User-Agent": "PunjabPM25ForecastDashboard/1.0 (https://github.com/usman4116/weather_dashboard)"
+}
 
 ALL_10_WEATHER = [
     "temp_mean_c",
@@ -123,9 +130,8 @@ def _predict_portable_bundle(bundle_dir: Path, X_tab: pd.DataFrame) -> tuple[dic
     return weights, model_preds
 
 
-def fetch_live_gfs_with_past14() -> pd.DataFrame:
-    """Fetch past 14 days of GFS/analysis + forward 8 days of NOAA GFS 0.25-deg for all 20 Punjab cities."""
-    ref = pd.read_csv(CITY_REF)
+def _fetch_open_meteo_gfs(ref: pd.DataFrame) -> pd.DataFrame:
+    """Fetch past 14 days + forward 9 days of NOAA GFS 0.25-deg from Open-Meteo."""
     lats = ",".join(f"{v:.6f}" for v in ref["latitude"])
     lons = ",".join(f"{v:.6f}" for v in ref["longitude"])
     resp = requests.get(
@@ -139,7 +145,7 @@ def fetch_live_gfs_with_past14() -> pd.DataFrame:
             "wind_speed_unit": "ms",
             "timezone": "Asia/Karachi",
         },
-        timeout=45,
+        timeout=30,
     )
     resp.raise_for_status()
     payloads = resp.json()
@@ -178,9 +184,239 @@ def fetch_live_gfs_with_past14() -> pd.DataFrame:
         daily["latitude"] = float(city_row["latitude"])
         daily["longitude"] = float(city_row["longitude"])
         daily["elevation_m"] = float(payloads[idx].get("elevation", 200.0))
+        daily["weather_source"] = "NOAA GFS 0.25-deg (Open-Meteo)"
         frames.append(daily)
 
     return pd.concat(frames, ignore_index=True).sort_values(["city", "date"]).reset_index(drop=True)
+
+
+def _estimate_shortwave_wm2(lat_deg: float, lon_deg: float, ts_utc: pd.DatetimeIndex, cloud_pct: np.ndarray) -> np.ndarray:
+    """Estimate hourly global horizontal irradiance (W/m2) from solar geometry and cloud cover."""
+    doy = ts_utc.day_of_year.to_numpy(dtype=float)
+    utc_hour = ts_utc.hour.to_numpy(dtype=float) + ts_utc.minute.to_numpy(dtype=float) / 60.0
+    decl = np.deg2rad(23.44 * np.sin(np.deg2rad((360.0 / 365.0) * (doy - 81.0))))
+    lat = np.deg2rad(lat_deg)
+    ha = np.deg2rad(15.0 * (((utc_hour + lon_deg / 15.0) % 24.0) - 12.0))
+    sin_a = np.sin(lat) * np.sin(decl) + np.cos(lat) * np.cos(decl) * np.cos(ha)
+    ghi_clear = np.where(sin_a > 0.0, np.maximum(0.0, 990.0 * sin_a - 30.0), 0.0)
+    return ghi_clear * (1.0 - 0.75 * np.power(np.clip(cloud_pct, 0.0, 100.0) / 100.0, 3.4))
+
+
+def _fetch_nasa_power_past(lat: float, lon: float, start_ymd: str, end_ymd: str) -> tuple[pd.DataFrame, float]:
+    """Fetch recent daily meteorology from NASA POWER (zero IP quota limit)."""
+    resp = requests.get(
+        "https://power.larc.nasa.gov/api/temporal/daily/point",
+        params={
+            "parameters": "T2M,T2M_MAX,T2M_MIN,RH2M,PRECTOTCORR,WS10M,ALLSKY_SFC_SW_DWN,T2MDEW,PS",
+            "community": "RE",
+            "longitude": f"{lon:.4f}",
+            "latitude": f"{lat:.4f}",
+            "start": start_ymd,
+            "end": end_ymd,
+            "format": "JSON",
+        },
+        headers=METNO_HEADERS,
+        timeout=20,
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+    elev = float(payload["geometry"]["coordinates"][2])
+    prm = payload["properties"]["parameter"]
+    rows = []
+    for dk in sorted(prm["T2M"].keys()):
+        if float(prm["T2M"][dk]) <= -900.0:
+            continue
+        tmean = float(prm["T2M"][dk])
+        tmax = float(prm["T2M_MAX"][dk])
+        tmin = float(prm["T2M_MIN"][dk])
+        tdew = float(prm["T2MDEW"][dk])
+        ws = max(0.0, float(prm["WS10M"][dk]))
+        ps_hpa = float(prm["PS"][dk]) * 10.0
+        pmsl = ps_hpa * math.exp((9.80665 * elev) / (287.05 * (tmean + 273.15 + 0.00325 * elev)))
+        rows.append({
+            "date": f"{dk[:4]}-{dk[4:6]}-{dk[6:8]}",
+            "hours_count": 24,
+            "temp_mean_c": tmean,
+            "temp_min_c": tmin,
+            "temp_max_c": tmax,
+            "dewpoint_mean_c": tdew,
+            "rh_mean_pct": float(prm["RH2M"][dk]),
+            "rain_sum_mm": max(0.0, float(prm["PRECTOTCORR"][dk])),
+            "wind_speed_mean_ms": ws,
+            "u10_mean_ms": 0.0,
+            "v10_mean_ms": -ws * 0.5,
+            "pressure_msl_mean_hpa": pmsl,
+            "shortwave_radiation_mean_wm2": max(0.0, float(prm["ALLSKY_SFC_SW_DWN"][dk])) * 11.574074,
+            "temp_diurnal_range_c": max(0.0, tmax - tmin),
+            "dewpoint_depression_c": tmean - tdew,
+        })
+    return pd.DataFrame(rows), elev
+
+
+def _fetch_metno_city_daily(row, start_ymd: str, end_ymd: str, today_pkt: str) -> pd.DataFrame:
+    """Fetch 9-day live forecast from MET Norway and bridge past 18 days via NASA POWER."""
+    m_resp = requests.get(
+        "https://api.met.no/weatherapi/locationforecast/2.0/complete",
+        params={"lat": f"{row.latitude:.4f}", "lon": f"{row.longitude:.4f}"},
+        headers=METNO_HEADERS,
+        timeout=20,
+    )
+    m_resp.raise_for_status()
+    m_payload = m_resp.json()
+    ts_list = m_payload["properties"]["timeseries"]
+
+    step_rows = []
+    for i, it in enumerate(ts_list):
+        det = it["data"]["instant"]["details"]
+        dt_h = 1.0
+        if i + 1 < len(ts_list):
+            t0 = pd.Timestamp(it["time"])
+            t1 = pd.Timestamp(ts_list[i + 1]["time"])
+            dt_h = max(1.0, (t1 - t0).total_seconds() / 3600.0)
+        rain_val = 0.0
+        tmin_val = float(det["air_temperature"])
+        tmax_val = float(det["air_temperature"])
+        if dt_h <= 1.5 and "next_1_hours" in it["data"]:
+            rain_val = float(it["data"]["next_1_hours"].get("details", {}).get("precipitation_amount", 0.0))
+        elif "next_6_hours" in it["data"]:
+            p6 = it["data"]["next_6_hours"].get("details", {})
+            rain_val = float(p6.get("precipitation_amount", 0.0))
+            if "air_temperature_min" in p6 and "air_temperature_max" in p6:
+                tmin_val = float(p6["air_temperature_min"])
+                tmax_val = float(p6["air_temperature_max"])
+        step_rows.append({
+            "time_utc": pd.Timestamp(it["time"]),
+            "temp": float(det["air_temperature"]),
+            "dew": float(det["dew_point_temperature"]),
+            "rh": float(det["relative_humidity"]),
+            "ws": float(det["wind_speed"]),
+            "wdir": float(det["wind_from_direction"]),
+            "pmsl": float(det["air_pressure_at_sea_level"]),
+            "cloud": float(det.get("cloud_area_fraction", 0.0)),
+            "rain": max(0.0, rain_val),
+            "tmin": tmin_val,
+            "tmax": tmax_val,
+            "weight_h": dt_h,
+        })
+
+    mdf = pd.DataFrame(step_rows)
+    ts_idx = pd.DatetimeIndex(mdf["time_utc"])
+    mdf["sw"] = _estimate_shortwave_wm2(float(row.latitude), float(row.longitude), ts_idx, mdf["cloud"].to_numpy())
+    wd_rad = np.deg2rad(mdf["wdir"].to_numpy())
+    mdf["u10"] = -mdf["ws"] * np.sin(wd_rad)
+    mdf["v10"] = -mdf["ws"] * np.cos(wd_rad)
+    mdf["date"] = ts_idx.tz_convert("Asia/Karachi").strftime("%Y-%m-%d")
+
+    fcst_rows = []
+    for d_str, g in mdf.groupby("date", sort=True):
+        if len(g) < 3 and d_str != today_pkt:
+            continue
+        w = g["weight_h"].to_numpy()
+        wsum = float(w.sum())
+        tmean = float(np.sum(g["temp"].to_numpy() * w) / wsum)
+        tmin = float(g["tmin"].min())
+        tmax = float(g["tmax"].max())
+        tdew = float(np.sum(g["dew"].to_numpy() * w) / wsum)
+        fcst_rows.append({
+            "date": d_str,
+            "hours_count": int(round(wsum)),
+            "temp_mean_c": tmean,
+            "temp_min_c": tmin,
+            "temp_max_c": tmax,
+            "dewpoint_mean_c": tdew,
+            "rh_mean_pct": float(np.sum(g["rh"].to_numpy() * w) / wsum),
+            "rain_sum_mm": float(g["rain"].sum()),
+            "wind_speed_mean_ms": float(np.sum(g["ws"].to_numpy() * w) / wsum),
+            "u10_mean_ms": float(np.sum(g["u10"].to_numpy() * w) / wsum),
+            "v10_mean_ms": float(np.sum(g["v10"].to_numpy() * w) / wsum),
+            "pressure_msl_mean_hpa": float(np.sum(g["pmsl"].to_numpy() * w) / wsum),
+            "shortwave_radiation_mean_wm2": float(np.sum(g["sw"].to_numpy() * w) / wsum),
+            "temp_diurnal_range_c": max(0.0, tmax - tmin),
+            "dewpoint_depression_c": tmean - tdew,
+        })
+    fcst_df = pd.DataFrame(fcst_rows)
+
+    elev = float(m_payload.get("geometry", {}).get("coordinates", [0, 0, 200.0])[2])
+    try:
+        past_df, elev_np = _fetch_nasa_power_past(float(row.latitude), float(row.longitude), start_ymd, end_ymd)
+        if np.isfinite(elev_np) and elev_np > 0:
+            elev = elev_np
+        source_label = "MET Norway Global NWP + NASA POWER (GFS API fallback)"
+    except Exception:
+        past_df = pd.DataFrame(columns=fcst_df.columns)
+        source_label = "MET Norway Global NWP (GFS API fallback)"
+
+    start_grid = past_df["date"].min() if len(past_df) > 0 else (pd.Timestamp(today_pkt) - pd.Timedelta(days=18)).strftime("%Y-%m-%d")
+    end_grid = fcst_df["date"].max()
+    all_dates = pd.date_range(start_grid, end_grid, freq="D").strftime("%Y-%m-%d")
+    comb = pd.DataFrame({"date": all_dates})
+    merged = pd.concat([past_df, fcst_df], ignore_index=True).drop_duplicates("date", keep="last")
+    comb = comb.merge(merged, on="date", how="left")
+    num_cols = [c for c in comb.columns if c not in ("date", "hours_count")]
+    comb[num_cols] = comb[num_cols].interpolate(method="linear").ffill().bfill()
+    comb["hours_count"] = comb["hours_count"].fillna(24).astype(int)
+    comb["location_id"] = row.location_id
+    comb["city"] = row.city_display
+    comb["latitude"] = float(row.latitude)
+    comb["longitude"] = float(row.longitude)
+    comb["elevation_m"] = elev
+    comb["weather_source"] = source_label
+    return comb
+
+
+def _fetch_metno_nasa_power_panel(ref: pd.DataFrame) -> pd.DataFrame:
+    """Fetch live forecasts for all 20 Punjab cities from MET Norway + NASA POWER."""
+    now_pkt = pd.Timestamp.now(tz="Asia/Karachi")
+    today_pkt = now_pkt.strftime("%Y-%m-%d")
+    start_ymd = (now_pkt - pd.Timedelta(days=18)).strftime("%Y%m%d")
+    end_ymd = (now_pkt - pd.Timedelta(days=1)).strftime("%Y%m%d")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        city_frames = list(ex.map(lambda r: _fetch_metno_city_daily(r, start_ymd, end_ymd, today_pkt), ref.itertuples()))
+    return pd.concat(city_frames, ignore_index=True).sort_values(["city", "date"]).reset_index(drop=True)
+
+
+def _build_era5_climatology_panel(ref: pd.DataFrame) -> pd.DataFrame:
+    """Offline seasonal ERA5 analog fallback when all live NWP APIs are unreachable."""
+    master = pd.read_parquet(MASTER_PATH)
+    master["doy"] = pd.to_datetime(master["date"]).dt.day_of_year
+    clim_cols = [
+        "temp_mean_c", "temp_min_c", "temp_max_c", "dewpoint_mean_c", "rh_mean_pct",
+        "rain_sum_mm", "wind_speed_mean_ms", "u10_mean_ms", "v10_mean_ms",
+        "pressure_msl_mean_hpa", "shortwave_radiation_mean_wm2", "elevation_m",
+    ]
+    clim = master.groupby(["city", "doy"], as_index=False)[clim_cols].mean()
+
+    now_pkt = pd.Timestamp.now(tz="Asia/Karachi")
+    dates = pd.date_range((now_pkt - pd.Timedelta(days=14)).strftime("%Y-%m-%d"), (now_pkt + pd.Timedelta(days=8)).strftime("%Y-%m-%d"), freq="D")
+    date_grid = pd.DataFrame({"date": dates.strftime("%Y-%m-%d"), "doy": dates.day_of_year})
+
+    frames = []
+    for row in ref.itertuples():
+        c_clim = clim[clim["city"] == row.city_display]
+        sub = date_grid.merge(c_clim, on="doy", how="left").sort_values("date")
+        sub[clim_cols] = sub[clim_cols].interpolate().ffill().bfill()
+        sub["temp_diurnal_range_c"] = sub["temp_max_c"] - sub["temp_min_c"]
+        sub["dewpoint_depression_c"] = sub["temp_mean_c"] - sub["dewpoint_mean_c"]
+        sub["hours_count"] = 24
+        sub["location_id"] = row.location_id
+        sub["city"] = row.city_display
+        sub["latitude"] = float(row.latitude)
+        sub["longitude"] = float(row.longitude)
+        sub["weather_source"] = "ERA5 Multi-Year Seasonal Analog (Live NWP Offline)"
+        frames.append(sub.drop(columns=["doy"]))
+    return pd.concat(frames, ignore_index=True).sort_values(["city", "date"]).reset_index(drop=True)
+
+
+def fetch_live_gfs_with_past14() -> pd.DataFrame:
+    """Fetch past 14+ days & +9d operational meteorology with resilient multi-source fallback."""
+    ref = pd.read_csv(CITY_REF)
+    try:
+        return _fetch_open_meteo_gfs(ref)
+    except Exception:
+        try:
+            return _fetch_metno_nasa_power_panel(ref)
+        except Exception:
+            return _build_era5_climatology_panel(ref)
 
 
 def get_seasonal_pm25_baselines() -> dict[str, dict[int, float]]:
@@ -323,6 +559,7 @@ def _predict_live_v2(
                 "target_date": target_str,
                 "horizon_days": h,
                 "model_version": "v2_Archived_GFS_Weighted",
+                "meteorology_source": str(g.loc[f_idx, "weather_source"]) if "weather_source" in g.columns else "NOAA GFS 0.25-deg",
                 "pm25_input_source": pm_source_label,
                 "baseline_pm25_t0": round(float(hist_pm[-1]), 2),
                 "gfs_temp_c": round(float(g.loc[f_idx, "temp_mean_c"]), 1),
@@ -488,7 +725,7 @@ def predict_live_all_cities(
 ) -> pd.DataFrame:
     """Run live +1d/+3d/+7d forecasts across 20 Punjab cities using V2 Champion Bundle when available."""
     if issue_date_str is None:
-        issue_date_str = datetime.now().strftime("%Y-%m-%d")
+        issue_date_str = pd.Timestamp.now(tz="Asia/Karachi").strftime("%Y-%m-%d")
     if (MODELS_V2_DIR / "pm25" / "portable_h1" / "manifest.json").exists() or (
         MODELS_V2_DIR / "pm25" / "v2_champion_bundle_h1.pkl"
     ).exists():
