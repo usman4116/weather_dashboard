@@ -1,0 +1,120 @@
+{
+  "horizon": 7,
+  "selected_regime": "v2_Archived_GFS_Weighted",
+  "features": [
+    "pm25_t0",
+    "pm25_t1",
+    "pm25_t2",
+    "pm25_t3",
+    "pm25_t6",
+    "pm25_t7",
+    "log1p_pm25_t0",
+    "pm25_ewm_3d",
+    "pm25_ewm_7d",
+    "pm25_roll_mean_3d",
+    "pm25_roll_mean_7d",
+    "pm25_roll_mean_14d",
+    "pm25_roll_min_7d",
+    "pm25_roll_std_7d",
+    "pm25_roll_max_7d",
+    "pm25_diff_1d",
+    "pm25_diff_3d",
+    "pm25_momentum_ratio",
+    "temp_mean_c_t0",
+    "rh_mean_pct_t0",
+    "rain_sum_mm_t0",
+    "wind_speed_mean_ms_t0",
+    "pressure_msl_mean_hpa_t0",
+    "shortwave_radiation_mean_wm2_t0",
+    "temp_diurnal_range_c_t0",
+    "dewpoint_depression_c_t0",
+    "rain_roll3_sum",
+    "rain_roll7_sum",
+    "temp_diff_1d",
+    "pressure_diff_1d",
+    "pressure_diff_3d",
+    "u10_t0",
+    "v10_t0",
+    "latitude",
+    "longitude",
+    "elevation_m",
+    "target_h7_month_sin",
+    "target_h7_month_cos",
+    "target_h7_doy_sin",
+    "target_h7_doy_cos",
+    "target_h7_dow_sin",
+    "target_h7_dow_cos",
+    "target_h7_is_weekend",
+    "target_h7_season_id",
+    "fcst_temp_mean_c",
+    "fcst_rh_mean_pct",
+    "fcst_rain_sum_mm",
+    "fcst_wind_speed_mean_ms",
+    "fcst_pressure_msl_mean_hpa",
+    "fcst_temp_diurnal_range_c",
+    "fcst_u10_mean_ms",
+    "fcst_v10_mean_ms",
+    "fcst_shortwave_radiation_mean_wm2",
+    "fcst_dewpoint_depression_c",
+    "delta_fcst_temp",
+    "delta_fcst_rh",
+    "delta_fcst_wind",
+    "delta_fcst_pressure",
+    "delta_fcst_diurnal",
+    "fcst_rain_washout",
+    "fcst_stagnation_index"
+  ],
+  "weights": {
+    "Ridge_Log1p": 0.1914,
+    "LGBM_L2": 0.0,
+    "LGBM_Huber": 0.0,
+    "LGBM_Log1p": 0.2352,
+    "XGB_L2": 0.2577,
+    "XGB_Log1p": 0.1196,
+    "RandomForest": 0.1959
+  },
+  "models": {
+    "Ridge_Log1p": {
+      "kind": "ridge_npz",
+      "file": "ridge.npz",
+      "log_target": true,
+      "smear": 1.0575837548705285
+    },
+    "LGBM_L2": {
+      "kind": "lgbm_txt",
+      "file": "LGBM_L2.txt",
+      "log_target": false,
+      "smear": 1.0
+    },
+    "LGBM_Huber": {
+      "kind": "lgbm_txt",
+      "file": "LGBM_Huber.txt",
+      "log_target": false,
+      "smear": 1.0
+    },
+    "LGBM_Log1p": {
+      "kind": "lgbm_txt",
+      "file": "LGBM_Log1p.txt",
+      "log_target": true,
+      "smear": 1.0349933519290822
+    },
+    "XGB_L2": {
+      "kind": "xgb_json",
+      "file": "XGB_L2.json",
+      "log_target": false,
+      "smear": 1.0
+    },
+    "XGB_Log1p": {
+      "kind": "xgb_json",
+      "file": "XGB_Log1p.json",
+      "log_target": true,
+      "smear": 1.0382127441135791
+    },
+    "RandomForest": {
+      "kind": "rf_npz",
+      "file": "rf.npz",
+      "log_target": false,
+      "smear": 1.0
+    }
+  }
+}

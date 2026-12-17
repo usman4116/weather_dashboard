@@ -9,12 +9,9 @@ import json
 import pickle
 import numpy as np
 import pandas as pd
-import torch
 
 from aqi_utils import pm25_to_us_epa_aqi
 from phase6_build_dataset import HORIZONS, add_calendar_features
-from phase7_train_models import SEQ_CHANNELS, SequenceConditionedNet, get_stage2_features
-from upgrade_accuracy_pipeline import ALL_10_WEATHER
 import http_client as requests
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +19,19 @@ CITY_REF = PROJECT_ROOT / "data" / "processed" / "punjab_cities_reference.csv"
 WB_PM25_PATH = PROJECT_ROOT / "data" / "processed" / "punjab_pm25_daily.csv.gz"
 MODELS_V1_DIR = PROJECT_ROOT / "models" / "pm25"
 MODELS_V2_DIR = PROJECT_ROOT / "models" / "v2"
+
+ALL_10_WEATHER = [
+    "temp_mean_c",
+    "rh_mean_pct",
+    "rain_sum_mm",
+    "wind_speed_mean_ms",
+    "pressure_msl_mean_hpa",
+    "temp_diurnal_range_c",
+    "u10_mean_ms",
+    "v10_mean_ms",
+    "shortwave_radiation_mean_wm2",
+    "dewpoint_depression_c",
+]
 
 LIVE_WEATHER_VARS = [
     "temperature_2m",
@@ -34,6 +44,83 @@ LIVE_WEATHER_VARS = [
     "surface_pressure",
     "shortwave_radiation",
 ]
+
+
+def _predict_ridge_portable(npz_path: Path, X_df: pd.DataFrame) -> np.ndarray:
+    d = np.load(npz_path)
+    X = X_df.to_numpy(dtype=np.float64, copy=True)
+    nan_mask = np.isnan(X)
+    if nan_mask.any():
+        X[nan_mask] = np.take(d["imputer_statistics"], np.where(nan_mask)[1])
+    X = (X - d["scaler_mean"]) / d["scaler_scale"]
+    return X @ d["coef"] + float(d["intercept"])
+
+
+def _predict_rf_portable(npz_path: Path, X_df: pd.DataFrame) -> np.ndarray:
+    d = np.load(npz_path)
+    X = X_df.to_numpy(dtype=np.float64, copy=True)
+    nan_mask = np.isnan(X)
+    if nan_mask.any():
+        X[nan_mask] = np.take(d["imputer_statistics"], np.where(nan_mask)[1])
+    X = X.astype(np.float32)
+
+    n_rows = X.shape[0]
+    n_trees = int(d["n_trees"])
+    offsets = d["offsets"]
+    cl = d["children_left"]
+    cr = d["children_right"]
+    feat = d["feature"]
+    thresh = d["threshold"]
+    val = d["value"]
+
+    acc = np.zeros(n_rows, dtype=np.float64)
+    row_idx = np.arange(n_rows)
+    for t_i in range(n_trees):
+        base = int(offsets[t_i])
+        nodes = np.zeros(n_rows, dtype=np.int32)
+        while True:
+            g = base + nodes
+            f_idx = feat[g]
+            internal = f_idx >= 0
+            if not internal.any():
+                break
+            rows = row_idx[internal]
+            g_int = g[internal]
+            go_left = X[rows, f_idx[internal]] <= thresh[g_int]
+            nodes[internal] = np.where(go_left, cl[g_int], cr[g_int])
+        acc += val[base + nodes]
+    return acc / n_trees
+
+
+def _predict_portable_bundle(bundle_dir: Path, X_tab: pd.DataFrame) -> tuple[dict[str, float], dict[str, np.ndarray]]:
+    import lightgbm as lgb
+    import xgboost as xgb
+
+    manifest = json.loads((bundle_dir / "manifest.json").read_text())
+    X_ordered = X_tab[manifest["features"]]
+    weights = manifest["weights"]
+    model_preds = {}
+    for mname, spec in manifest["models"].items():
+        kind = spec["kind"]
+        fpath = bundle_dir / spec["file"]
+        if kind == "ridge_npz":
+            raw_p = _predict_ridge_portable(fpath, X_ordered)
+        elif kind == "rf_npz":
+            raw_p = _predict_rf_portable(fpath, X_ordered)
+        elif kind == "lgbm_txt":
+            raw_p = lgb.Booster(model_file=str(fpath)).predict(X_ordered)
+        elif kind == "xgb_json":
+            booster = xgb.Booster()
+            booster.load_model(str(fpath))
+            raw_p = booster.predict(xgb.DMatrix(X_ordered))
+        else:
+            raise ValueError(f"Unsupported portable model kind: {kind}")
+
+        if spec.get("log_target", False):
+            model_preds[mname] = np.maximum(np.expm1(raw_p) * spec["smear"], 0.0)
+        else:
+            model_preds[mname] = np.maximum(raw_p, 0.0)
+    return weights, model_preds
 
 
 def fetch_live_gfs_with_past14() -> pd.DataFrame:
@@ -137,11 +224,18 @@ def _predict_live_v2(
 
     results = []
     for h in HORIZONS:
-        with open(MODELS_V2_DIR / "pm25" / f"v2_champion_bundle_h{h}.pkl", "rb") as f:
-            bundle = pickle.load(f)
-        feat_cols = bundle["features"]
-        weights = bundle["weights"]
-        artifacts = bundle["models"]
+        portable_dir = MODELS_V2_DIR / "pm25" / f"portable_h{h}"
+        if (portable_dir / "manifest.json").exists():
+            feat_cols = json.loads((portable_dir / "manifest.json").read_text())["features"]
+            use_portable = True
+        else:
+            with open(MODELS_V2_DIR / "pm25" / f"v2_champion_bundle_h{h}.pkl", "rb") as f:
+                bundle = pickle.load(f)
+            feat_cols = bundle["features"]
+            weights = bundle["weights"]
+            artifacts = bundle["models"]
+            use_portable = False
+
         halfwidth_80 = float(uncertainty[f"h{h}"]["conformal_80pct_halfwidth"])
         target_dt = issue_dt + pd.Timedelta(days=h)
         target_str = target_dt.strftime("%Y-%m-%d")
@@ -239,13 +333,16 @@ def _predict_live_v2(
             })
 
         X_tab = pd.DataFrame(rows_feats)[feat_cols]
-        model_preds = {}
-        for mname, art in artifacts.items():
-            raw_p = art["model"].predict(X_tab)
-            if art.get("log_target", False):
-                model_preds[mname] = np.maximum(np.expm1(raw_p) * art["smear"], 0.0)
-            else:
-                model_preds[mname] = np.maximum(raw_p, 0.0)
+        if use_portable:
+            weights, model_preds = _predict_portable_bundle(portable_dir, X_tab)
+        else:
+            model_preds = {}
+            for mname, art in artifacts.items():
+                raw_p = art["model"].predict(X_tab)
+                if art.get("log_target", False):
+                    model_preds[mname] = np.maximum(np.expm1(raw_p) * art["smear"], 0.0)
+                else:
+                    model_preds[mname] = np.maximum(raw_p, 0.0)
 
         ens_pred = np.zeros(len(X_tab), dtype=float)
         for mname, wgt in weights.items():
@@ -274,6 +371,9 @@ def _predict_live_v1(
     custom_recent_pm25_by_city: dict[str, list[float]] | None,
     issue_date_str: str,
 ) -> pd.DataFrame:
+    import torch
+    from phase7_train_models import SEQ_CHANNELS, SequenceConditionedNet, get_stage2_features
+
     issue_dt = pd.Timestamp(issue_date_str)
     baselines = get_seasonal_pm25_baselines()
     uncertainty = json.loads((MODELS_V1_DIR / "uncertainty_calibration.json").read_text())
@@ -389,6 +489,8 @@ def predict_live_all_cities(
     """Run live +1d/+3d/+7d forecasts across 20 Punjab cities using V2 Champion Bundle when available."""
     if issue_date_str is None:
         issue_date_str = datetime.now().strftime("%Y-%m-%d")
-    if (MODELS_V2_DIR / "pm25" / "v2_champion_bundle_h1.pkl").exists():
+    if (MODELS_V2_DIR / "pm25" / "portable_h1" / "manifest.json").exists() or (
+        MODELS_V2_DIR / "pm25" / "v2_champion_bundle_h1.pkl"
+    ).exists():
         return _predict_live_v2(weather_panel, custom_recent_pm25_by_city, issue_date_str)
     return _predict_live_v1(weather_panel, custom_recent_pm25_by_city, issue_date_str)
